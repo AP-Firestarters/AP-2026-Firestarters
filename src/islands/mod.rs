@@ -4,4 +4,7 @@
 //! Prompt: "implement the architectural  structure for island, leave the bodies of functions as todo!"
 
 mod island01;
+mod island02;
+mod island03;
+mod island04;
 
