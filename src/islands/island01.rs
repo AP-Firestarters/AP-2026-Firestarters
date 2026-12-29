@@ -55,12 +55,9 @@ pub struct Island01 {
     moored: BTreeSet<ShipId>,
     /// Per-Ship memory, created the first time a Ship moors.
     records: BTreeMap<ShipId, ShipRecord>,
-
-
 }
 
 impl Island01 {
-
     ///Shape of my personal island
     #[must_use]
     pub fn shape() -> Vec<(i32, i32)> {
@@ -134,7 +131,7 @@ impl Island for Island01 {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn new(init: IslandInit) -> Self {
-        Island01{
+        Island01 {
             clue: init.clue,
             params: init.params,
             seed: init.seed,

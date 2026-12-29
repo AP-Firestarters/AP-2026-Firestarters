@@ -332,24 +332,34 @@ impl FirestartersChart {
     /// [`GenError::WaterNotConnected`] when it is not.
     ///
     fn check_water_connected(map: &DefaultMap) -> Result<(), GenError> {
-        let water: Vec<Cell> = map.water_cells().collect();
-        let connected = water
-            .iter()
-            .all(|&cell| water.iter().any(|&other| cell.distance(other) == 1));
+        let mut visited = BTreeSet::new();
+        let corner = map.corners()[0];
+        let mut anchor = corner;
 
-        if !connected {
-            return Err(GenError::WaterNotConnected);
+        loop {
+            let now: Vec<Cell> = map
+                .clear_cells()
+                .filter(|cell| !visited.contains(cell))
+                .filter(|cell| anchor.distance(*cell) == 1)
+                .collect();
+
+            if now.is_empty() {
+                break;
+            }
+            visited.extend(now);
         }
-        Ok(())
+        let clear_cells: Vec<Cell> = map.clear_cells().collect();
+        if clear_cells.len() == visited.len() {
+            Ok(())
+        } else {
+            Err(GenError::WaterNotConnected)
+        }
     }
 
     /// **Main 2.3** step 7: picks the Treasure cell.
     ///
     /// # Errors
     /// [`GenError::CantPlace`] with `GenErrItem::Treasure` when no cell qualifies.
-    ///
-    /// # Panics
-    /// Always, for now: the body is `todo!()`.
     fn position_treasure(map: &DefaultMap, rng: &mut impl Rng) -> Result<Cell, GenError> {
         let origin = Cell { q: 0, r: 0 };
         let land: Vec<Cell> = origin.disc(map.radius()).filter(|&cell| map.is_land(cell)).collect();
@@ -364,9 +374,6 @@ impl FirestartersChart {
     }
 
     /// **Main 2.3** step 8: generates one true, original Clue per Island about `treasure`.
-    ///
-    /// # Panics
-    /// Always, for now: the body is `todo!()`.
     fn generate_clues(
         map: &DefaultMap,
         treasure: Cell,
@@ -421,9 +428,6 @@ impl FirestartersChart {
     ///
     /// # Errors
     /// [`GenError::Unsolvable`] when more than one water cell satisfies every Clue.
-    ///
-    /// # Panics
-    /// Always, for now: the body is `todo!()`.
     fn check_solvable(map: &DefaultMap, clues: &BTreeMap<IslandId, Clue>) -> Result<(), GenError> {
         let area: Vec<Cell> = map
             .water_cells()
@@ -612,56 +616,87 @@ impl FirestartersChart {
     }
 
     fn try_generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
+        // Step 1: random number generator.
+        // Seed a reproducible generator from the generation stream.
         let mut rng = StdRng::seed_from_u64(seed);
+        // Step 2: check the parameters.
+        // Take the hexagon of radius `archipelago_radius` as the sea.
+        // Refuse the parameters outright if the radius does not exceed the vision range.
+        Self::check_params(params)?;
         let rad = params.archipelago_radius.cast_signed();
         let origin = Cell { q: 0, r: 0 };
 
+        // Create the terrain of the archipelago.
         let mut terrain: BTreeMap<Cell, Terrain> = origin
             .disc(params.archipelago_radius)
             .map(|cell| (cell, Terrain::Clear))
             .collect();
 
+        // Determine the 6 corners of the archipelago.
         let corner_cells = [(rad, 0), (0, rad), (-rad, rad), (-rad, 0), (0, -rad), (rad, -rad)].map(|(dq, dr)| Cell {
             q: origin.q + dq,
             r: origin.r + dr,
         });
 
+        // Restrict the candidate cells, excluding the corners and their neighbouring cells.
         let mut candidates: Vec<Cell> = terrain
             .keys()
             .copied()
             .filter(|&cell| corner_cells.iter().all(|corner| corner.distance(cell) > 1))
             .collect();
 
-        let (each_island_cells, island_builder) = Self::place_islands(params, &mut candidates, &mut rng)?;
+        let mut island_candidates = candidates.clone();
 
-        let each_island = each_island_cells.clone();
+        // Step 3: island positioning.
+        // Link cells to an `IslandId`, and each `IslandId` to a function pointer
+        // (e.g. `Island01::new`) used to build the island in a later step.
+        let (each_island_cells, island_builder) = Self::place_islands(params, &mut island_candidates, &mut rng)?;
 
-        for (island_id, island_cells) in each_island {
+        // Insert the island cells, replacing the clear cells.
+        for (island_id, island_cells) in &each_island_cells {
             for island_cell in island_cells {
-                terrain.insert(island_cell, Terrain::Island(island_id));
+                terrain.insert(*island_cell, Terrain::Island(*island_id));
+                // Remove the island cells from the candidates.
+                candidates.retain(|&cell| cell != *island_cell);
             }
         }
 
-        let cliffs_cells = Self::position_cliffs(params, &mut candidates, &mut rng)?;
+        // Step 4: cliff positioning.
+        // Place `cliff_count` cliffs.
+        let cliffs_cells = Self::position_cliffs(params, &mut island_candidates, &mut rng)?;
 
         for cliff_cell in cliffs_cells {
             terrain.insert(cliff_cell, Terrain::Cliff);
+            candidates.retain(|&cell| cell != cliff_cell);
         }
 
+        // Step 5: rock positioning.
+        // Place `rock_count` rocks.
         let rock_cells = Self::position_rocks(params, &mut candidates, &mut rng)?;
 
         for rock_cell in rock_cells {
             terrain.insert(rock_cell, Terrain::Rock);
         }
 
+        // Create an instance of `DefaultMap`.
         let map = DefaultMap::try_new(params.archipelago_radius, terrain).expect("should be valid terrain");
 
+        // Step 6: check that the water is connected.
+        // Check that the water is connected through clear water alone,
+        // without entering a rock. If it is not, advance the seed and start again.
         Self::check_water_connected(&map)?;
 
+        // Step 7: treasure positioning.
+        // Choose the Treasure's cell: clear water, not a rock, not adjacent to land,
+        // and neither a corner nor adjacent to one.
         let treasure = Self::position_treasure(&map, &mut rng)?;
 
+        // Step 8: clue assignment.
+        // Give each Island its Clue.
         let clues = Self::generate_clues(&map, treasure, &each_island_cells, &mut rng)?;
         Self::check_solvable(&map, &clues)?;
+
+        // Step 9 is done by `Self::generate`.
 
         let ships = map.corners().map(|corner| ShipState {
             position: Some(corner),
@@ -701,7 +736,6 @@ impl Chart for FirestartersChart {
     /// # Errors
     /// The [`GenError`] of the first step that cannot succeed.
     fn generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
-        Self::check_params(params)?;
         let mut last_error = GenError::Unsolvable;
         for attempt in 0..1000 {
             match Self::try_generate(seed.wrapping_add(attempt), params) {
