@@ -334,7 +334,7 @@ impl FirestartersChart {
     fn check_water_connected(map: &DefaultMap) -> Result<(), GenError> {
         let mut visited = BTreeSet::new();
         let corner = map.corners()[0];
-        let mut anchor = corner;
+        let anchor = corner;
 
         loop {
             let now: Vec<Cell> = map
@@ -382,7 +382,7 @@ impl FirestartersChart {
     ) -> Result<BTreeMap<IslandId, Clue>, GenError> {
         const MAX_TRIES: usize = 1000;
         let water: Vec<Cell> = map.water_cells().collect();
-        let land: Vec<Cell> = islands.values().flatten().copied().collect();
+
         let mut clues = BTreeMap::new();
         let mut remaining = water;
 
