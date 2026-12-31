@@ -1,12 +1,50 @@
-# Project Template
+## Spyglass
+* group name: Firestarters
+* components: Chart, Admirality, Islands, Ship
 
-This repository is a template for **group and individual contributions** for the Advanced Programming course project, A.Y. 2026/2027.
+
+## Guidelines 
+
+* Always use
+```
+cargo fmt --check
+cargo clippy --all-targets -- -W clippy::pedantic
+```
+
+* When working on Chart create a branch named as "member+number" (e.g. member3) based on the workflow we agreed upon 
+
+
+* Commit messages shall be based on Conventional Commits:
+```
+type(scope): short description
+```
+
+type is the kind of change. scope is the part of the project it touches, such as chart or island, and is optional.
+
+|Type       | When to use it                                                                     |
+|-----------|------------------------------------------------------------------------------------|
+|feat       |A new feature or function                                                           |
+|fix        |A bug fix                                                                           |
+|test       |Adding or changing tests                                                           |
+|refactor   |Reorganising code without changing what it does docs Only documentation or comments |
+|style      |Only formatting                                                                     |
+|chore      |Everything else, such as dependencies or configuration                              |
+
+
+• Start with an imperative verb: "add", not "added" or "adds".
+• Keep the line under about 50 to 70 characters, with no full stop.
+• Say what changes, not "fix stuff" or "update chart".
+• If the reason is not obvious, explain it in the body, with a second -m.
+
+Example
+```
+feat(chart): implement can_see
+fix(chart): reject maps with separate lakes
+test(chart): check that the same seed gives the same map
+style: run cargo fmt
+```
 
 ## Getting Started
-
-This repository **must be forked**.
-Do not create a new repository from scratch.
-You can rename the fork afterward if desired.
 
 When initializing a library or binary crate, you must add the following crate-level attributes to the crate root:
 
@@ -25,8 +63,6 @@ These rules are part of the project's coding standards and must be present from 
 You may modify this `README.md` to document your project.
 At a minimum, clearly specify:
 
-* The **group name**.
-* Which **component(s)** your repository implements.
 * Who **contributed to which component(s)**.
 
 Feel free to add any additional information that helps explain the project, its structure, or how to use it.
