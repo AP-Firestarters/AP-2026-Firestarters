@@ -865,16 +865,23 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn view_for(&self, ship: ShipId) -> Option<ShipView> {
+
+
         if let Some(ship_state) = self.ship(ship) {
             let mut ship_position = ShipTable::<Cell> {
                 entries: [None; SHIP_COUNT],
             };
 
-            for (index, target_ship) in self.ships.iter().enumerate() {
+            for index in 0..SHIP_COUNT {
                 let target = ShipId(index as u8);
-                if self.can_see(ship, target) {
-                    ship_position.entries[index] = ship_state.position;
-                }
+                match self.status_of(target) {
+                    ShipStatus::Afloat {position, ..} => {
+                        if self.can_see(ship, target) {
+                            ship_position.entries[index] = ship_state.position;
+                        }
+                    },
+                    _ => {},
+                };
             }
 
             Some(ShipView{
@@ -894,7 +901,31 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn spectator_view(&self) -> SpectatorView {
-        todo!()
+
+        let mut ship_position = ShipTable::<Cell>{
+            entries: [None; SHIP_COUNT],
+        };
+        let mut ship_views = ShipTable::<ShipView>{
+            entries: [const {None}; SHIP_COUNT],
+        };
+
+        for index in 0..SHIP_COUNT{
+            let ship = ShipId(index as u8);
+            let ship_status = self.status_of(ship);
+            match ship_status {
+                ShipStatus::Afloat {position, ..} => {
+                    ship_position.entries[index] = Some(position);
+                    ship_views.entries[index] = self.view_for(ship);
+                },
+                _ => {},
+            };            
+        }
+
+        SpectatorView{
+            ship_position: Box::new(ship_position),
+            ship_views: Box::new(ship_views),
+            events: self.history.clone(),
+        }
     }
 
     /// The outcome; `None` while the game is running.
