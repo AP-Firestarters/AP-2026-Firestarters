@@ -10,7 +10,7 @@ use std::fmt::Debug;
 use crate::islands::island01::Island01;
 use clues::Clue;
 use conformance::{Chart, GenErrItem, GenError};
-use geometry::{Cell, DefaultMap, Map, Terrain};
+use geometry::{Cell, DefaultMap, Map, Terrain, visible};
 use islandtrait::island::{Island, IslandInit};
 use messages::messages::info_types::{Action, Outcome};
 use rand::prelude::{IteratorRandom, StdRng};
@@ -45,7 +45,12 @@ impl<T: Debug + Send> KeyedSource for ShipTable<T> {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn iter(&self) -> Box<dyn Iterator<Item = (Self::Key, &Self::Value)> + '_> {
-        todo!()
+        Box::new(
+            self.entries
+                .iter()
+                .enumerate()
+                .map(|(index, value)| (ShipId(index as u8), value))
+        )
     }
 
     /// Returns the entry of `key`.
@@ -57,7 +62,7 @@ impl<T: Debug + Send> KeyedSource for ShipTable<T> {
     /// Always, for now: the body is `todo!()`. Once implemented, it must not panic
     /// for ids outside `0..6` either (decide what to return for them).
     fn get(&self, key: Self::Key) -> &Self::Value {
-        todo!()
+        &self.entries.get(key.0 as usize).unwrap_or(&None)
     }
 }
 
@@ -500,7 +505,7 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn can_see(&self, viewer: ShipId, target: ShipId) -> bool {
-        todo!()
+        visible(&self.map, self.ship(viewer).unwrap().position.unwrap(), self.ship(target).unwrap().position.unwrap(), self.params.vision_range)
     }
 
     /// Returns the Island whose coast `cell` touches, if any.
@@ -612,7 +617,20 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn status_of(&self, ship: ShipId) -> ShipStatus {
-        todo!()
+        let ship_state = self.ship(ship).unwrap();
+        match ship_state.hull {
+            0 => ShipStatus::Sunk{
+                sunk_round: ship_state.sunk_round.unwrap(),
+                full_strength_clues_at_sinking: ship_state.full_clues as usize,
+            },
+            _ => ShipStatus::Afloat{
+                position: ship_state.position.unwrap(),
+                hull: ship_state.hull,
+                moored: ship_state.moored_at.is_some(),
+                ally: ship_state.ally, 
+                owned_clues: ship_state.clues.clone(),
+            },
+        }   
     }
 
     fn try_generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
@@ -726,6 +744,47 @@ impl FirestartersChart {
             outcome: None,
         })
     }
+
+    fn print_map(&self) {
+        let radius = self.map.radius().cast_signed();
+
+        for r in -radius..=radius {
+            let q_min = (-radius).max(-r - radius);
+            let q_max = radius.min(-r + radius);
+
+            print!("{}", " ".repeat(r.unsigned_abs() as usize));
+
+            for q in q_min..=q_max {
+                let cell = Cell { q, r };
+
+                let symbol = if self.ships.iter().any(|ship| ship.position == Some(cell)) {
+                    "S"
+                } else if cell == self.treasure {
+                    "T"
+                } else {
+                    match self.map.terrain(cell) {
+                        Some(Terrain::Clear) => "·",
+                        Some(Terrain::Island(_)) => "@",
+                        Some(Terrain::Cliff) => "#",
+                        Some(Terrain::Rock) => "^",
+                        None => " ",
+                    }
+                };
+
+                print!("{symbol} ");
+            }
+
+            println!();
+        }
+
+        println!("\nLegend:");
+        println!("·  Clear water");
+        println!("@  Island");
+        println!("#  Cliff");
+        println!("^  Rock");
+        println!("S  Ship");
+        println!("T  Treasure");
+    }
 }
 
 impl Chart for FirestartersChart {
@@ -798,7 +857,25 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn view_for(&self, ship: ShipId) -> Option<ShipView> {
-        todo!()
+        if let Some(ship_state) = self.ship(ship) {
+            let mut ship_position = ShipTable::<Cell> {
+                entries: [None; SHIP_COUNT],
+            };
+
+            for (index, target_ship) in self.ships.iter().enumerate() {
+                let target = ShipId(index as u8);
+                if self.can_see(ship, target) {
+                    ship_position.entries[index] = ship_state.position;
+                }
+            }
+
+            Some(ShipView{
+                ship_position: Box::new(ship_position),
+                ship_status: self.status_of(ship),
+            })
+        } else {
+            None
+        }
     }
 
     /// Everything, for a spectator.
