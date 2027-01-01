@@ -333,14 +333,13 @@ impl FirestartersChart {
     ///
     fn check_water_connected(map: &DefaultMap) -> Result<(), GenError> {
         let mut visited = BTreeSet::new();
-        let corner = map.corners()[0];
-        let anchor = corner;
+        visited.insert(map.corners()[0]);
 
         loop {
             let now: Vec<Cell> = map
                 .clear_cells()
                 .filter(|cell| !visited.contains(cell))
-                .filter(|cell| anchor.distance(*cell) == 1)
+                .filter(|cell| visited.iter().any(|visited_cell| visited_cell.distance(*cell) == 1))
                 .collect();
 
             if now.is_empty() {
