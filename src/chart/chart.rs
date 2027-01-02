@@ -779,6 +779,7 @@ impl FirestartersChart {
         })
     }
 
+    /// TODO: Only for Debugging, remove it before finalizing the codebase.
     fn print_map(&self) {
         let radius = self.map.radius().cast_signed();
 
