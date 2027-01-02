@@ -10,7 +10,7 @@ use std::fmt::Debug;
 use crate::islands::island01::Island01;
 use clues::Clue;
 use conformance::{Chart, GenErrItem, GenError};
-use geometry::{Cell, DefaultMap, Map, Terrain};
+use geometry::{visible, Cell, DefaultMap, Map, Terrain};
 use islandtrait::island::{Island, IslandInit};
 use messages::messages::info_types::{Action, Outcome};
 use rand::prelude::{IteratorRandom, StdRng};
@@ -494,7 +494,41 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn can_see(&self, viewer: ShipId, target: ShipId) -> bool {
-        todo!()
+        let Some(viewer_state) = self.ship(viewer) else {
+            return false;
+        };
+        // If ship is sunken return false
+        let Some(viewer_pos) = viewer_state.position else {
+            return false;
+        };
+        let Some(target_state) = self.ship(target) else {
+            return false;
+        };
+        // If ship is sunken return false
+        let Some(target_pos) = target_state.position else {
+            return false;
+        };
+
+        if visible(&self.map, viewer_pos, target_pos, self.params.vision_range) {
+            return true;
+        }
+
+        match viewer_state.ally {
+            Some(ally_id) => {
+                let Some(ally_state) = self.ship(ally_id) else {
+                    return false;
+                };
+                //check if ally is sunken
+                let Some(ally_pos) = ally_state.position else {
+                    return false;
+                };
+
+                visible(&self.map, ally_pos, target_pos, self.params.vision_range)
+            }
+            None => {
+                false
+            }
+        }
     }
 
     /// Returns the Island whose coast `cell` touches, if any.
