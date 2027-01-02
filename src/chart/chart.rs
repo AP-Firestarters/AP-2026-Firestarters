@@ -10,7 +10,7 @@ use std::fmt::Debug;
 use crate::islands::island01::Island01;
 use clues::Clue;
 use conformance::{Chart, GenErrItem, GenError};
-use geometry::{Cell, DefaultMap, Map, Terrain};
+use geometry::{Cell, DefaultMap, Map, Terrain, visible};
 use islandtrait::island::{Island, IslandInit};
 use messages::messages::info_types::{Action, Outcome};
 use rand::prelude::{IteratorRandom, StdRng};
@@ -45,7 +45,12 @@ impl<T: Debug + Send> KeyedSource for ShipTable<T> {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn iter(&self) -> Box<dyn Iterator<Item = (Self::Key, &Self::Value)> + '_> {
-        todo!()
+        Box::new(
+            self.entries
+                .iter()
+                .enumerate()
+                .map(|(index, value)| (ShipId(index as u8), value)),
+        )
     }
 
     /// Returns the entry of `key`.
@@ -57,7 +62,7 @@ impl<T: Debug + Send> KeyedSource for ShipTable<T> {
     /// Always, for now: the body is `todo!()`. Once implemented, it must not panic
     /// for ids outside `0..6` either (decide what to return for them).
     fn get(&self, key: Self::Key) -> &Self::Value {
-        todo!()
+        self.entries.get(usize::from(key.0)).unwrap_or(&None)
     }
 }
 
@@ -494,7 +499,32 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn can_see(&self, viewer: ShipId, target: ShipId) -> bool {
-        todo!()
+        if let ShipStatus::Afloat {
+            position: viewer_position,
+            ally: ally_ship,
+            ..
+        } = self.status_of(viewer)
+            && let ShipStatus::Afloat {
+                position: target_position,
+                ..
+            } = self.status_of(target)
+        {
+            if visible(&self.map, viewer_position, target_position, self.params.vision_range) {
+                return true;
+            }
+
+            if let Some(ally_ship) = ally_ship
+                && let ShipStatus::Afloat {
+                    position: ally_position,
+                    ..
+                } = self.status_of(ally_ship)
+                && visible(&self.map, ally_position, target_position, self.params.vision_range)
+            {
+                return true;
+            }
+        }
+
+        false
     }
 
     /// Returns the Island whose coast `cell` touches, if any.
@@ -620,7 +650,21 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn status_of(&self, ship: ShipId) -> ShipStatus {
-        todo!()
+        let ship_state = self.ship(ship).expect("ship ID must be valid");
+
+        match ship_state.hull {
+            0 => ShipStatus::Sunk {
+                sunk_round: ship_state.sunk_round.expect("sunk ship must have a sinking round"),
+                full_strength_clues_at_sinking: usize::from(ship_state.full_clues),
+            },
+            _ => ShipStatus::Afloat {
+                position: ship_state.position.expect("afloat ship must have a position"),
+                hull: ship_state.hull,
+                moored: ship_state.moored_at.is_some(),
+                ally: ship_state.ally,
+                owned_clues: ship_state.clues.clone(),
+            },
+        }
     }
 
     fn try_generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
@@ -734,6 +778,48 @@ impl FirestartersChart {
             outcome: None,
         })
     }
+
+    /// TODO: Only for Debugging, remove it before finalizing the codebase.
+    fn print_map(&self) {
+        let radius = self.map.radius().cast_signed();
+
+        for r in -radius..=radius {
+            let q_min = (-radius).max(-r - radius);
+            let q_max = radius.min(-r + radius);
+
+            print!("{}", " ".repeat(r.unsigned_abs() as usize));
+
+            for q in q_min..=q_max {
+                let cell = Cell { q, r };
+
+                let symbol = if self.ships.iter().any(|ship| ship.position == Some(cell)) {
+                    "S"
+                } else if cell == self.treasure {
+                    "T"
+                } else {
+                    match self.map.terrain(cell) {
+                        Some(Terrain::Clear) => "·",
+                        Some(Terrain::Island(_)) => "@",
+                        Some(Terrain::Cliff) => "#",
+                        Some(Terrain::Rock) => "^",
+                        None => " ",
+                    }
+                };
+
+                print!("{symbol} ");
+            }
+
+            println!();
+        }
+
+        println!("\nLegend:");
+        println!("·  Clear water");
+        println!("@  Island");
+        println!("#  Cliff");
+        println!("^  Rock");
+        println!("S  Ship");
+        println!("T  Treasure");
+    }
 }
 
 impl Chart for FirestartersChart {
@@ -795,7 +881,22 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn advance_round(&mut self) -> Vec<Report> {
-        todo!()
+        self.round += 1;
+
+        for island in self.islands.values_mut() {
+            island.round_advance(self.round);
+        }
+
+        if self.round > self.params.round_cap && self.outcome.is_none() {
+            self.outcome = Some(Outcome::RoundCap {
+                ranking: self.ranking(),
+            });
+        }
+
+        let reports = self.pending_reports.clone();
+        self.history.append(&mut self.pending_reports);
+
+        reports
     }
 
     /// What `ship` may see; `None` for an unknown id.
@@ -806,7 +907,19 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn view_for(&self, ship: ShipId) -> Option<ShipView> {
-        todo!()
+        self.ship(ship)?;
+
+        let ship_position = ShipTable {
+            entries: std::array::from_fn(|index| {
+                let target = ShipId(index as u8);
+                self.ships[index].position.filter(|_| self.can_see(ship, target))
+            }),
+        };
+
+        Some(ShipView {
+            ship_position: Box::new(ship_position),
+            ship_status: self.status_of(ship),
+        })
     }
 
     /// Everything, for a spectator.
@@ -817,7 +930,19 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn spectator_view(&self) -> SpectatorView {
-        todo!()
+        let ship_position = ShipTable {
+            entries: self.ships.each_ref().map(|ship| ship.position),
+        };
+
+        let ship_views = ShipTable {
+            entries: std::array::from_fn(|index| self.view_for(ShipId(index as u8))),
+        };
+
+        SpectatorView {
+            ship_position: Box::new(ship_position),
+            ship_views: Box::new(ship_views),
+            events: self.history.clone(),
+        }
     }
 
     /// The outcome; `None` while the game is running.
