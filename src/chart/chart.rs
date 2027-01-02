@@ -499,7 +499,21 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn can_see(&self, viewer: ShipId, target: ShipId) -> bool {
-        visible(&self.map, self.ship(viewer).unwrap().position.unwrap(), self.ship(target).unwrap().position.unwrap(), self.params.vision_range)
+        if let Some(viewer_ship) = self.status_of(viewer) 
+            && let Some(target_ship) = self.status_of(target) {
+            match view_ship {
+                ShipStatus::Afloat {viewer_position, ..} => {
+                    match target_ship {
+                        ShipStatus::Afloat {target_position, ..} => {
+                            visible(&self.map, viewer_position, target_position, self.params.vision_range)
+                        },
+                        _ => {},
+                    }
+                },
+                _ => {},
+            }
+        }    
+        None
     }
 
     /// Returns the Island whose coast `cell` touches, if any.
